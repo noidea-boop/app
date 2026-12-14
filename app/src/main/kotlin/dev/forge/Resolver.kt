@@ -161,7 +161,7 @@ class Resolver(private val cache: File, private val log: Logger) {
         else -> 3
     }
 
-    private val versionOrder = Comparator<String> { a, b ->
+    val versionOrder = Comparator<String> { a, b ->
         val pa = a.split('.', '-', '+')
         val pb = b.split('.', '-', '+')
         for (i in 0 until maxOf(pa.size, pb.size)) {

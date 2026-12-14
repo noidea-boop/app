@@ -31,7 +31,7 @@ class Pipeline(private val ctx: Context, private val log: Logger) {
         step("d8") {
             val files = classes.walkTopDown().filter { it.isFile && it.extension == "class" }.map { it.toPath() }.toList()
             require(files.isNotEmpty()) { "kotlinc produced no classes" }
-            Dex.run(files, tc.libJars.map { it.toPath() }, tc.androidJar, dex, release = false, log = log)
+            Dex.run(files, listOf(tc.dedupJar.toPath()), tc.androidJar, dex, release = false, log = log)
         }
 
         val apk = File(File(ext, "out").apply { mkdirs() }, "app-debug.apk")

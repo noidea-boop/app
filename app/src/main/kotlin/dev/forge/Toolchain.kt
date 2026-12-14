@@ -17,6 +17,7 @@ class Toolchain(private val root: File, private val log: Logger) {
     val pluginJar = File(root, "forge-plugin.jar")
     var libJars: List<File> = emptyList(); private set
 
+    val dedupJar = File(root, "dedup.jar")      // every class once; the only thing D8 ever sees
     private val libsDir = File(root, "libs")
     private val rDir = File(root, "rclasses")
     private val dexDir = File(root, "dex")
@@ -35,10 +36,12 @@ class Toolchain(private val root: File, private val log: Logger) {
         }
         stamp.delete()
         fetchAndroidJar()
-        val arts = Resolver(File(root, "m2"), log).resolve(Config.seeds)
+        val resolver = Resolver(File(root, "m2"), log)
+        // newest first: when two jars contain the same class (activity-ktx 1.7 vs activity 1.12), the newer one wins
+        val arts = resolver.resolve(Config.seeds).sortedWith(compareByDescending(resolver.versionOrder) { it.version })
         unpack(arts)
         log("dexing libraries (one-off, slow)")
-        val inputs = libJars.map { it.toPath() } +
+        val inputs = listOf(dedupJar.toPath()) +
             rDir.walkTopDown().filter { it.isFile && it.extension == "class" }.map { it.toPath() }
         Dex.run(inputs, emptyList(), androidJar, dexDir, release = true, log = log)
         writePluginJar()
@@ -130,8 +133,28 @@ class Toolchain(private val root: File, private val log: Logger) {
 
         RGen().generate(rtxts, rDir)
         libJars = jars
+        dedupe(jars, dedupJar)
         libList.writeText(jars.joinToString("\n") { it.absolutePath })
         log("${jars.size} jars, ${rtxts.size} R.txt, ${services.size} service files")
+    }
+
+    /** D8 aborts on duplicate classes. Keep the first copy of each (jars are ordered newest-first). */
+    private fun dedupe(jars: List<File>, out: File) {
+        val seen = HashSet<String>()
+        var dups = 0
+        ZipOutputStream(out.outputStream().buffered()).use { zo ->
+            for (j in jars) ZipFile(j).use { z ->
+                for (e in z.entries()) {
+                    val n = e.name
+                    if (e.isDirectory || !n.endsWith(".class") || n.startsWith("META-INF/") || n == "module-info.class") continue
+                    if (!seen.add(n)) { dups++; continue }
+                    zo.putNextEntry(ZipEntry(n))
+                    z.getInputStream(e).use { it.copyTo(zo) }
+                    zo.closeEntry()
+                }
+            }
+        }
+        log("dedupe: ${seen.size} classes, dropped $dups duplicates")
     }
 
     /**

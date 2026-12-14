@@ -1,5 +1,7 @@
 package dev.forge
 
+import android.content.ClipData
+import android.content.ClipboardManager
 import android.content.ComponentName
 import android.content.Intent
 import android.content.ServiceConnection
@@ -13,7 +15,9 @@ import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
 import androidx.compose.foundation.isSystemInDarkTheme
+import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
@@ -21,6 +25,7 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.Button
 import androidx.compose.material3.ExperimentalMaterial3ExpressiveApi
+import androidx.compose.material3.FilledTonalButton
 import androidx.compose.material3.LoadingIndicator
 import androidx.compose.material3.MaterialExpressiveTheme
 import androidx.compose.material3.MaterialTheme
@@ -101,8 +106,17 @@ private fun Screen(running: Boolean, log: String, onRun: () -> Unit) {
     MaterialExpressiveTheme(colorScheme = scheme) {
         Scaffold { pad ->
             Column(Modifier.padding(pad).padding(16.dp).fillMaxSize()) {
-                Button(onClick = onRun, enabled = !running, modifier = Modifier.fillMaxWidth()) {
-                    Text(if (running) "Building…" else "Run")
+                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Button(onClick = onRun, enabled = !running, modifier = Modifier.weight(1f)) {
+                        Text(if (running) "Building…" else "Run")
+                    }
+                    FilledTonalButton(
+                        onClick = {
+                            val cm = ctx.getSystemService(ClipboardManager::class.java)
+                            cm.setPrimaryClip(ClipData.newPlainText("build log", log))
+                        },
+                        enabled = log.isNotEmpty(),
+                    ) { Text("Copy log") }
                 }
                 if (running) LoadingIndicator(Modifier.align(Alignment.CenterHorizontally).padding(top = 16.dp))
                 Text(

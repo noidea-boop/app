@@ -163,7 +163,7 @@ class Toolchain(private val root: File, private val log: Logger) {
         log("$n library strings")
     }
 
-    /** Reads <string name="x">text</string> from an AAR's res/values/*.xml, undoing aapt's escaping. */
+    /** Reads string entries from an AAR's res/values xml files, undoing aapt's escaping. */
     private fun parseStrings(ins: InputStream, out: MutableMap<String, String>) {
         val p = Xml.newPullParser()
         p.setInput(ins, null)

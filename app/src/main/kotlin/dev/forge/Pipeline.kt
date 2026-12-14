@@ -7,6 +7,7 @@ import java.io.ByteArrayOutputStream
 import java.io.File
 import java.io.PrintStream
 import java.util.zip.ZipEntry
+import java.util.zip.ZipFile
 import java.util.zip.ZipOutputStream
 
 class Pipeline(private val ctx: Context, private val log: Logger) {
@@ -57,10 +58,13 @@ class Pipeline(private val ctx: Context, private val log: Logger) {
     private fun compile(tc: Toolchain, src: File, out: File) {
         out.deleteRecursively(); out.mkdirs()
         require(src.isDirectory && src.walkTopDown().any { it.extension == "kt" }) { "no .kt files in $src" }
-        val cp = (listOf(tc.androidJar) + tc.libJars).joinToString(File.pathSeparator) { it.absolutePath }
-        // ART has no .class resources, so kotlinc cannot locate its own jar. Give it a (empty) home dir instead.
+        // ART has no .class resources, so kotlinc cannot locate its own jar. Give it a (nearly empty) home dir instead.
         val home = File(ctx.filesDir, "kotlin-home").apply { File(this, "lib").mkdirs() }
         System.setProperty("idea.home.path", home.absolutePath)
+        // kotlinc also hunts for META-INF/extensions/compiler.xml, falling back to "any classpath root that has it".
+        // The file is a plain resource inside our own apk: copy it out and put that dir first on the classpath.
+        extractCompilerExtensions(home)
+        val cp = (listOf(home, tc.androidJar) + tc.libJars).joinToString(File.pathSeparator) { it.absolutePath }
         val args = arrayOf(
             "-no-stdlib", "-no-reflect", "-no-jdk",               // android.jar supplies java.*, libs supply kotlin.*
             "-kotlin-home", home.absolutePath,
@@ -76,6 +80,23 @@ class Pipeline(private val ctx: Context, private val log: Logger) {
         val code = K2JVMCompiler().exec(PrintStream(err, true), *args)
         err.toString().trim().takeIf { it.isNotEmpty() }?.let(log)
         check(code == ExitCode.OK) { "kotlinc exited with $code" }
+    }
+
+    private fun extractCompilerExtensions(home: File) {
+        val marker = File(home, "META-INF/extensions/compiler.xml")
+        if (marker.exists()) return
+        var n = 0
+        ZipFile(ctx.applicationInfo.sourceDir).use { z ->
+            for (e in z.entries()) {
+                if (e.isDirectory || !e.name.startsWith("META-INF/extensions/")) continue
+                val f = File(home, e.name)
+                f.parentFile?.mkdirs()
+                z.getInputStream(e).use { i -> f.outputStream().use { i.copyTo(it) } }
+                n++
+            }
+        }
+        check(marker.exists()) { "META-INF/extensions/compiler.xml is not inside the apk (packaging excluded it?)" }
+        log("extracted $n compiler extension files")
     }
 
     private inline fun step(name: String, block: () -> Unit) {

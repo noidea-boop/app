@@ -32,7 +32,7 @@ android {
         resources {
             // The embedded Kotlin compiler needs its META-INF/extensions + services at runtime. Do NOT exclude those.
             merges += setOf("META-INF/services/**")
-            pickFirsts += setOf("META-INF/versions/**")
+            pickFirsts += setOf("META-INF/versions/**", "**/*.kotlin_builtins", "META-INF/*.kotlin_module")
             excludes += setOf(
                 "META-INF/LICENSE*", "META-INF/NOTICE*", "META-INF/DEPENDENCIES",
                 "META-INF/AL2.0", "META-INF/LGPL2.1", "DebugProbesKt.bin",

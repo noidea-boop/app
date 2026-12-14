@@ -68,6 +68,7 @@ class Pipeline(private val ctx: Context, private val log: Logger) {
         val args = arrayOf(
             "-no-stdlib", "-no-reflect", "-no-jdk",               // android.jar supplies java.*, libs supply kotlin.*
             "-kotlin-home", home.absolutePath,
+            "-Xintellij-plugin-root=${home.absolutePath}",         // skips PathUtil.getResourcePathForClass, which throws on ART
             "-jvm-target", Config.JVM_TARGET,
             "-module-name", "app",
             "-Xplugin=${tc.pluginJar.absolutePath}",

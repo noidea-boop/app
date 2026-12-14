@@ -1,0 +1,50 @@
+name: build
+on: [push, workflow_dispatch]
+
+jobs:
+  apk:
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        shell: bash          # bash runs with pipefail, so `| tee` doesn't hide a failed build
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: 17
+
+      - uses: gradle/actions/setup-gradle@v4
+        with:
+          gradle-version: 9.3.1
+
+      # lets AGP auto-download platform 37
+      - name: Accept SDK licenses
+        run: yes | "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" --licenses > /dev/null || true
+
+      - name: Build
+        run: gradle :app:assembleDebug --no-daemon --stacktrace 2>&1 | tee build.log
+
+      # runs only when the build failed: short file with just the errors
+      - name: Extract errors
+        if: failure()
+        run: |
+          grep -n -E -A4 "^e: |What went wrong|Execution failed|error:|Caused by" build.log | head -300 > errors.txt || true
+          [ -s errors.txt ] || tail -150 build.log > errors.txt
+
+      - name: Upload APK
+        if: success()
+        uses: actions/upload-artifact@v4
+        with:
+          name: forge-debug-apk
+          path: app/build/outputs/apk/debug/*.apk
+
+      - name: Upload logs
+        if: failure()
+        uses: actions/upload-artifact@v4
+        with:
+          name: build-errors
+          path: |
+            errors.txt
+            build.log

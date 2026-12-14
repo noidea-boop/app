@@ -1,0 +1,151 @@
+package dev.forge
+
+import android.util.Xml
+import org.xmlpull.v1.XmlPullParser
+import java.io.File
+import java.util.zip.ZipEntry
+import java.util.zip.ZipFile
+import java.util.zip.ZipInputStream
+import java.util.zip.ZipOutputStream
+
+/**
+ * Everything the generated app compiles against, downloaded once, then fully offline:
+ *  android.jar, resolved library jars, synthesized R classes, and all of that pre-dexed.
+ */
+class Toolchain(private val root: File, private val log: Logger) {
+    val androidJar = File(root, "android.jar")
+    val pluginJar = File(root, "forge-plugin.jar")
+    var libJars: List<File> = emptyList(); private set
+
+    private val libsDir = File(root, "libs")
+    private val rDir = File(root, "rclasses")
+    private val dexDir = File(root, "dex")
+    private val servicesDir = File(root, "services")
+    private val libList = File(root, "libs.txt")
+    private val stamp = File(root, "ready.stamp")
+
+    fun ensure() {
+        root.mkdirs()
+        val want = Config.seeds.joinToString(",") + "|" + Config.PLATFORM_PACKAGE
+        if (stamp.exists() && stamp.readText() == want && libList.exists() && dexDir.exists()) {
+            libJars = libList.readLines().filter { it.isNotBlank() }.map(::File)
+            writePluginJar()
+            log("toolchain cached, fully offline")
+            return
+        }
+        stamp.delete()
+        fetchAndroidJar()
+        val arts = Resolver(File(root, "m2"), log).resolve(Config.seeds)
+        unpack(arts)
+        log("dexing libraries (one-off, slow)")
+        val inputs = libJars.map { it.toPath() } +
+            rDir.walkTopDown().filter { it.isFile && it.extension == "class" }.map { it.toPath() }
+        Dex.run(inputs, emptyList(), androidJar, dexDir, release = true, log = log)
+        writePluginJar()
+        stamp.writeText(want)
+    }
+
+    fun dexFiles(): List<File> = Dex.sortedDex(dexDir)
+
+    fun services(): Map<String, ByteArray> =
+        (servicesDir.listFiles() ?: emptyArray()).associate { it.name to it.readBytes() }
+
+    // ---------------------------------------------------------------------------------------
+
+    private fun fetchAndroidJar() {
+        if (androidJar.exists() && androidJar.length() > 0) return
+        val base = "https://dl.google.com/android/repository/"
+        log("looking up ${Config.PLATFORM_PACKAGE}")
+        val rel = findPlatformUrl(base + "repository2-3.xml") ?: error("platform ${Config.PLATFORM_PACKAGE} not in SDK index")
+        val zip = File(root, "platform.zip")
+        log("downloading $rel (big)")
+        check(Http.download(base + rel, zip)) { "404 for $rel" }
+        ZipInputStream(zip.inputStream().buffered()).use { z ->
+            var e = z.nextEntry
+            while (e != null) {
+                if (e.name.endsWith("/android.jar")) {
+                    androidJar.outputStream().use { z.copyTo(it) }
+                    break
+                }
+                e = z.nextEntry
+            }
+        }
+        zip.delete()
+        check(androidJar.exists() && androidJar.length() > 0) { "android.jar not found in platform zip" }
+    }
+
+    private fun findPlatformUrl(indexUrl: String): String? {
+        val c = Http.open(indexUrl)
+        try {
+            c.inputStream.use { ins ->
+                val p = Xml.newPullParser()
+                p.setInput(ins, null)
+                var inPkg = false
+                while (p.next() != XmlPullParser.END_DOCUMENT) {
+                    if (p.eventType != XmlPullParser.START_TAG) continue
+                    if (p.name == "remotePackage") inPkg = p.getAttributeValue(null, "path") == Config.PLATFORM_PACKAGE
+                    else if (inPkg && p.name == "url") return p.nextText().trim()
+                }
+            }
+        } finally {
+            c.disconnect()
+        }
+        return null
+    }
+
+    private fun unpack(arts: List<Artifact>) {
+        libsDir.deleteRecursively(); libsDir.mkdirs()
+        servicesDir.deleteRecursively(); servicesDir.mkdirs()
+        val jars = ArrayList<File>()
+        val rtxts = ArrayList<Pair<String, String>>()
+        for (a in arts) {
+            if (!a.isAar) { jars += a.file; continue }
+            ZipFile(a.file).use { z ->
+                val cj = z.getEntry("classes.jar") ?: return@use          // resource-only aar
+                val dest = File(libsDir, "${a.group}_${a.name}-${a.version}.jar")
+                z.getInputStream(cj).use { i -> dest.outputStream().use { i.copyTo(it) } }
+                jars += dest
+                val rt = z.getEntry("R.txt")
+                val mf = z.getEntry("AndroidManifest.xml")
+                if (rt != null && mf != null) {
+                    val manifest = z.getInputStream(mf).readBytes().decodeToString()
+                    val pkg = Regex("package=\"([^\"]+)\"").find(manifest)?.groupValues?.get(1)
+                    if (pkg != null) rtxts += pkg to z.getInputStream(rt).readBytes().decodeToString()
+                }
+            }
+        }
+        // merge META-INF/services (coroutines' Main dispatcher etc. need them at runtime)
+        val services = LinkedHashMap<String, LinkedHashSet<String>>()
+        for (j in jars) ZipFile(j).use { z ->
+            for (e in z.entries()) {
+                if (e.isDirectory || !e.name.startsWith("META-INF/services/")) continue
+                val name = e.name.removePrefix("META-INF/services/")
+                if (name.isEmpty() || '/' in name) continue
+                z.getInputStream(e).bufferedReader().readLines()
+                    .map { it.trim() }.filter { it.isNotEmpty() && !it.startsWith("#") }
+                    .forEach { services.getOrPut(name) { LinkedHashSet() }.add(it) }
+            }
+        }
+        for ((n, impls) in services) File(servicesDir, n).writeText(impls.joinToString("\n") + "\n")
+
+        RGen().generate(rtxts, rDir)
+        libJars = jars
+        libList.writeText(jars.joinToString("\n") { it.absolutePath })
+        log("${jars.size} jars, ${rtxts.size} R.txt, ${services.size} service files")
+    }
+
+    /**
+     * ART cannot defineClass() from .class bytes, so the compiler's usual "-Xplugin=<real jar>" loading
+     * would die. Trick: the compose plugin is already dexed inside THIS apk. Hand kotlinc a stub jar that only
+     * contains the ServiceLoader file; its URLClassLoader delegates parent-first and finds the real class.
+     */
+    private fun writePluginJar() {
+        val cls = Config.composeRegistrars.firstOrNull { runCatching { Class.forName(it) }.isSuccess }
+            ?: error("Compose compiler plugin registrar not found in host apk; check Config.composeRegistrars")
+        ZipOutputStream(pluginJar.outputStream()).use { z ->
+            z.putNextEntry(ZipEntry("META-INF/services/org.jetbrains.kotlin.compiler.plugin.CompilerPluginRegistrar"))
+            z.write("$cls\n".toByteArray())
+            z.closeEntry()
+        }
+    }
+}

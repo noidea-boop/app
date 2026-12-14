@@ -83,5 +83,6 @@ dependencies {
     implementation("org.jetbrains.kotlin:kotlin-compose-compiler-plugin-embeddable:$kotlinVersion")
     implementation("com.android.tools:r8:9.1.+")                    // D8. UNVERIFIED: pin to a real 9.x from maven.google.com
     implementation("com.android.tools.build:apksig:9.1.1")           // APK v2/v3 signing. Match your AGP version.
+    implementation("javax.xml.stream:stax-api:1.0-2")                // Android has no javax.xml.stream; the compiler's XML parser (Woodstox) needs it
     implementation("org.bouncycastle:bcpkix-jdk18on:1.80")           // self-signed cert generation (no sun.security on Android)
 }

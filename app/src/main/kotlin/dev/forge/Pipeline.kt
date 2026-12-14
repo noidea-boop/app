@@ -64,6 +64,12 @@ class Pipeline(private val ctx: Context, private val log: Logger) {
         // kotlinc also hunts for META-INF/extensions/compiler.xml, falling back to "any classpath root that has it".
         // The file is a plain resource inside our own apk: copy it out and put that dir first on the classpath.
         extractCompilerExtensions(home)
+        // If anything calls XMLInputFactory.newInstance(), point it at the compiler's shaded Woodstox instead of a lookup that finds nothing.
+        for ((spi, impl) in listOf(
+            "javax.xml.stream.XMLInputFactory" to "org.jetbrains.kotlin.com.ctc.wstx.stax.WstxInputFactory",
+            "javax.xml.stream.XMLOutputFactory" to "org.jetbrains.kotlin.com.ctc.wstx.stax.WstxOutputFactory",
+            "javax.xml.stream.XMLEventFactory" to "org.jetbrains.kotlin.com.ctc.wstx.stax.WstxEventFactory",
+        )) if (runCatching { Class.forName(impl) }.isSuccess) System.setProperty(spi, impl)
         val cp = (listOf(home, tc.androidJar) + tc.libJars).joinToString(File.pathSeparator) { it.absolutePath }
         val args = arrayOf(
             "-no-stdlib", "-no-reflect", "-no-jdk",               // android.jar supplies java.*, libs supply kotlin.*

@@ -3,7 +3,7 @@ package dev.forge
 import android.content.Context
 import java.io.File
 
-/** Copies assets/template/** into Android/data/dev.forge/files/template on first run. Never overwrites your edits. */
+// Copies assets/template into Android/data/<package>/files/template on first run. Never overwrites your edits.
 object Template {
     fun ensure(ctx: Context, dest: File) = copy(ctx, "template", dest)
 

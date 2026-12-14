@@ -17,12 +17,17 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.text.BasicText
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.Button
+import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.ExperimentalMaterial3ExpressiveApi
 import androidx.compose.material3.MaterialExpressiveTheme
+import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
+import androidx.compose.material3.darkColorScheme
 import androidx.compose.material3.dynamicDarkColorScheme
 import androidx.compose.material3.dynamicLightColorScheme
 import androidx.compose.runtime.Composable
@@ -34,6 +39,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color as ComposeColor
+import androidx.compose.ui.graphics.toArgb
 import androidx.compose.ui.platform.ComposeView
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.TextStyle
@@ -74,6 +80,8 @@ class MainActivity : ComponentActivity() {
     }
 }
 
+private fun hex(c: ComposeColor) = "#%08X".format(c.toArgb())
+
 @OptIn(ExperimentalMaterial3ExpressiveApi::class)
 @Composable
 fun Hello(note: (String) -> Unit) {
@@ -84,23 +92,46 @@ fun Hello(note: (String) -> Unit) {
     LaunchedEffect(Unit) { note("compose: coroutine + frame clock OK") }
 
     val ctx = LocalContext.current
-    val scheme = if (isSystemInDarkTheme()) dynamicDarkColorScheme(ctx) else dynamicLightColorScheme(ctx)
+    val dark = isSystemInDarkTheme()
+    val dyn = if (dark) dynamicDarkColorScheme(ctx) else dynamicLightColorScheme(ctx)
     var taps by remember { mutableIntStateOf(0) }
+    val white = TextStyle(color = ComposeColor.White)
 
     Column(
-        Modifier.fillMaxSize().background(ComposeColor(0xFF0B3D2E)).padding(16.dp),
-        verticalArrangement = Arrangement.spacedBy(12.dp),
+        Modifier.fillMaxSize().verticalScroll(rememberScrollState()).background(ComposeColor(0xFF0B3D2E)).padding(16.dp),
+        verticalArrangement = Arrangement.spacedBy(10.dp),
     ) {
-        // layer 1: drawing only
-        Box(Modifier.size(48.dp).background(ComposeColor.Red))
-        // layer 2: text, foundation only
-        BasicText("2. BasicText (foundation only)", style = TextStyle(color = ComposeColor.White))
-        // layer 3: Material 3 Expressive
-        MaterialExpressiveTheme(colorScheme = scheme) {
+        BasicText("dark=$dark  dynamic scheme:", style = white)
+        BasicText("primary=${hex(dyn.primary)}", style = white)
+        BasicText("surface=${hex(dyn.surface)}  onSurface=${hex(dyn.onSurface)}", style = white)
+
+        BasicText("A: plain MaterialTheme + static darkColorScheme()", style = white)
+        MaterialTheme(colorScheme = darkColorScheme()) {
             Surface(Modifier.fillMaxWidth()) {
-                Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                    Text("3. Material3 Text")
-                    Button(onClick = { taps++ }) { Text("4. Tap: $taps") }
+                Column(Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Text("A: Material3 Text")
+                    Button(onClick = { taps++ }) { Text("A: Button $taps") }
+                }
+            }
+        }
+
+        BasicText("B: expressive + dynamic scheme, EXPLICIT colours", style = white)
+        MaterialExpressiveTheme(colorScheme = dyn) {
+            Column(Modifier.background(ComposeColor.DarkGray).padding(12.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                Text("B: Text, explicit white", color = ComposeColor.White)
+                Button(
+                    onClick = { taps++ },
+                    colors = ButtonDefaults.buttonColors(containerColor = ComposeColor.Red, contentColor = ComposeColor.White),
+                ) { Text("B: Button $taps") }
+            }
+        }
+
+        BasicText("C: expressive + dynamic scheme, default colours", style = white)
+        MaterialExpressiveTheme(colorScheme = dyn) {
+            Surface(Modifier.fillMaxWidth()) {
+                Column(Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Text("C: Material3 Text")
+                    Button(onClick = { taps++ }) { Text("C: Button $taps") }
                 }
             }
         }

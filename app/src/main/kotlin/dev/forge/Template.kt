@@ -9,7 +9,7 @@ import java.io.File
  * Same version = never touches your files.
  */
 object Template {
-    const val VERSION = 2
+    const val VERSION = 3
 
     fun ensure(ctx: Context, dest: File) {
         val stamp = File(dest, ".template-version")

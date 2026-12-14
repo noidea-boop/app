@@ -1,3 +1,6 @@
+import com.android.build.api.instrumentation.FramesComputationMode
+import com.android.build.api.instrumentation.InstrumentationScope
+
 // app/build.gradle.kts
 // Assumes the root project declares (apply false):
 //   com.android.application                  9.1.1+   (AGP 9 has built-in Kotlin: do NOT apply kotlin-android)
@@ -43,6 +46,14 @@ android {
 
 kotlin {
     compilerOptions { jvmTarget.set(org.jetbrains.kotlin.gradle.dsl.JvmTarget.JVM_17) }
+}
+
+androidComponents {
+    onVariants { variant ->
+        // java.lang.management -> javx.lang.management (see buildSrc + src/main/java/javx)
+        variant.instrumentation.transformClassesWith(RelocateManagement::class.java, InstrumentationScope.ALL) {}
+        variant.instrumentation.setAsmFramesComputationMode(FramesComputationMode.COPY_FRAMES)
+    }
 }
 
 dependencies {

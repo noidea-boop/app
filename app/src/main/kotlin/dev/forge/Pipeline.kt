@@ -58,8 +58,12 @@ class Pipeline(private val ctx: Context, private val log: Logger) {
         out.deleteRecursively(); out.mkdirs()
         require(src.isDirectory && src.walkTopDown().any { it.extension == "kt" }) { "no .kt files in $src" }
         val cp = (listOf(tc.androidJar) + tc.libJars).joinToString(File.pathSeparator) { it.absolutePath }
+        // ART has no .class resources, so kotlinc cannot locate its own jar. Give it a (empty) home dir instead.
+        val home = File(ctx.filesDir, "kotlin-home").apply { File(this, "lib").mkdirs() }
+        System.setProperty("idea.home.path", home.absolutePath)
         val args = arrayOf(
             "-no-stdlib", "-no-reflect", "-no-jdk",               // android.jar supplies java.*, libs supply kotlin.*
+            "-kotlin-home", home.absolutePath,
             "-jvm-target", Config.JVM_TARGET,
             "-module-name", "app",
             "-Xplugin=${tc.pluginJar.absolutePath}",

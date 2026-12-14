@@ -24,6 +24,18 @@ android {
         versionName = "0.1"
     }
 
+    // Fixed signature for every CI build. Without this each GitHub run signs with a fresh random key,
+    // Android refuses to update in place, you must uninstall, and the downloaded toolchain cache is lost.
+    signingConfigs {
+        getByName("debug") {
+            storeFile = file("debug.keystore")
+            storePassword = "android"
+            keyAlias = "debug"
+            keyPassword = "android"
+            storeType = "pkcs12"
+        }
+    }
+
     buildFeatures { compose = true }
 
     compileOptions {

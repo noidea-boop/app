@@ -83,6 +83,7 @@ dependencies {
     implementation("org.jetbrains.kotlin:kotlin-compose-compiler-plugin-embeddable:$kotlinVersion")
     implementation("com.android.tools:r8:9.1.+")                    // D8. UNVERIFIED: pin to a real 9.x from maven.google.com
     implementation("com.android.tools.build:apksig:9.1.1")           // APK v2/v3 signing. Match your AGP version.
+    implementation("org.jetbrains.intellij.deps:trove4j:1.0.20200330")  // IntelliJ core inside the compiler: gnu.trove.*, not shaded, not pulled in transitively
     implementation("javax.xml.stream:stax-api:1.0-2")                // Android has no javax.xml.stream; the compiler's XML parser (Woodstox) needs it
     implementation("org.bouncycastle:bcpkix-jdk18on:1.80")           // self-signed cert generation (no sun.security on Android)
 }

@@ -3,6 +3,7 @@ package dev.forge
 import android.util.Xml
 import org.xmlpull.v1.XmlPullParser
 import java.io.File
+import java.io.InputStream
 import java.util.zip.ZipEntry
 import java.util.zip.ZipFile
 import java.util.zip.ZipInputStream
@@ -17,6 +18,7 @@ class Toolchain(private val root: File, private val log: Logger) {
     val pluginJar = File(root, "forge-plugin.jar")
     var libJars: List<File> = emptyList(); private set
 
+    val stringsFile = File(root, "forge-strings.txt")   // library strings keyed by fake R id, shipped inside every compiled apk
     val dedupJar = File(root, "dedup.jar")      // every class once; the only thing D8 ever sees
     private val libsDir = File(root, "libs")
     private val rDir = File(root, "rclasses")
@@ -27,7 +29,7 @@ class Toolchain(private val root: File, private val log: Logger) {
 
     fun ensure() {
         root.mkdirs()
-        val want = Config.seeds.joinToString(",") + "|" + Config.PLATFORM_PACKAGE
+        val want = Config.seeds.joinToString(",") + "|" + Config.PLATFORM_PACKAGE + "|strings1"
         if (stamp.exists() && stamp.readText() == want && libList.exists() && dexDir.exists()) {
             libJars = libList.readLines().filter { it.isNotBlank() }.map(::File)
             writePluginJar()
@@ -101,6 +103,7 @@ class Toolchain(private val root: File, private val log: Logger) {
         servicesDir.deleteRecursively(); servicesDir.mkdirs()
         val jars = ArrayList<File>()
         val rtxts = ArrayList<Pair<String, String>>()
+        val strings = LinkedHashMap<String, String>()          // name -> text, first (newest) library wins
         for (a in arts) {
             if (!a.isAar) { jars += a.file; continue }
             ZipFile(a.file).use { z ->
@@ -114,6 +117,11 @@ class Toolchain(private val root: File, private val log: Logger) {
                     val manifest = z.getInputStream(mf).readBytes().decodeToString()
                     val pkg = Regex("package=\"([^\"]+)\"").find(manifest)?.groupValues?.get(1)
                     if (pkg != null) rtxts += pkg to z.getInputStream(rt).readBytes().decodeToString()
+                }
+                for (e in z.entries()) {
+                    if (!e.isDirectory && e.name.startsWith("res/values/") && e.name.endsWith(".xml")) {
+                        runCatching { z.getInputStream(e).use { parseStrings(it, strings) } }
+                    }
                 }
             }
         }
@@ -131,11 +139,79 @@ class Toolchain(private val root: File, private val log: Logger) {
         }
         for ((n, impls) in services) File(servicesDir, n).writeText(impls.joinToString("\n") + "\n")
 
-        RGen().generate(rtxts, rDir)
+        val rgen = RGen()
+        rgen.generate(rtxts, rDir)
+        writeStrings(rgen, strings)
         libJars = jars
         dedupe(jars, dedupJar)
         libList.writeText(jars.joinToString("\n") { it.absolutePath })
         log("${jars.size} jars, ${rtxts.size} R.txt, ${services.size} service files")
+    }
+
+    private fun writeStrings(rgen: RGen, strings: Map<String, String>) {
+        fun resolve(v: String, depth: Int = 0): String =
+            if (v.startsWith("@string/") && depth < 5) resolve(strings[v.removePrefix("@string/")] ?: v, depth + 1) else v
+        val sb = StringBuilder()
+        var n = 0
+        for ((name, raw) in strings) {
+            val id = rgen.stringId(name) ?: continue
+            val text = resolve(raw).replace("\\", "\\\\").replace("\n", "\\n").replace("\t", "\\t")
+            sb.append("0x%08x".format(id)).append('\t').append(text).append('\n')
+            n++
+        }
+        stringsFile.writeText(sb.toString())
+        log("$n library strings")
+    }
+
+    /** Reads <string name="x">text</string> from an AAR's res/values/*.xml, undoing aapt's escaping. */
+    private fun parseStrings(ins: InputStream, out: MutableMap<String, String>) {
+        val p = Xml.newPullParser()
+        p.setInput(ins, null)
+        var name: String? = null
+        var depth = 0
+        val sb = StringBuilder()
+        while (true) {
+            when (p.next()) {
+                XmlPullParser.START_TAG -> {
+                    if (name == null && p.name == "string") {
+                        name = p.getAttributeValue(null, "name"); sb.setLength(0); depth = 1
+                    } else if (name != null) depth++
+                }
+                XmlPullParser.TEXT -> if (name != null) sb.append(p.text)
+                XmlPullParser.END_TAG -> if (name != null) {
+                    depth--
+                    if (depth == 0) { out.putIfAbsent(name, unescape(sb.toString())); name = null }
+                }
+                XmlPullParser.END_DOCUMENT -> return
+            }
+        }
+    }
+
+    private fun unescape(raw: String): String {
+        val s = raw.trim().replace(Regex("\\s+"), " ")
+        val sb = StringBuilder()
+        var i = 0
+        while (i < s.length) {
+            val c = s[i]
+            when {
+                c == '\\' && i + 1 < s.length -> {
+                    i++
+                    when (s[i]) {
+                        'n' -> sb.append('\n')
+                        't' -> sb.append('\t')
+                        'u' -> if (i + 4 < s.length) {
+                            s.substring(i + 1, i + 5).toIntOrNull(16)?.let { sb.append(it.toChar()) }
+                            i += 4
+                        }
+                        else -> sb.append(s[i])
+                    }
+                }
+                c == '"' -> {}
+                else -> sb.append(c)
+            }
+            i++
+        }
+        return sb.toString()
     }
 
     /** D8 aborts on duplicate classes. Keep the first copy of each (jars are ordered newest-first). */

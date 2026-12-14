@@ -22,6 +22,8 @@ class RGen {
         0x7f000000 or (t shl 16) or n
     }
 
+    fun stringId(name: String): Int? = ids["string/$name"]
+
     private class Acc {
         val ints = LinkedHashMap<String, LinkedHashMap<String, Int>>()   // type -> name -> value
         val arrays = LinkedHashSet<String>()                             // styleable int[] names

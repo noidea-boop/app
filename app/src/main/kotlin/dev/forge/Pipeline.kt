@@ -44,6 +44,7 @@ class Pipeline(private val ctx: Context, private val log: Logger) {
                     z.putNextEntry(ZipEntry(name)); z.write(bytes); z.closeEntry()
                 }
                 put("AndroidManifest.xml", Axml.encode(manifest))
+                if (tc.stringsFile.exists()) put("assets/forge-strings.txt", tc.stringsFile.readBytes())
                 var n = 1
                 fun dexName(i: Int) = if (i == 1) "classes.dex" else "classes$i.dex"
                 for (f in Dex.sortedDex(dex) + tc.dexFiles()) put(dexName(n++), f.readBytes())
@@ -70,6 +71,9 @@ class Pipeline(private val ctx: Context, private val log: Logger) {
             "javax.xml.stream.XMLOutputFactory" to "org.jetbrains.kotlin.com.ctc.wstx.stax.WstxOutputFactory",
             "javax.xml.stream.XMLEventFactory" to "org.jetbrains.kotlin.com.ctc.wstx.stax.WstxEventFactory",
         )) if (runCatching { Class.forName(impl) }.isSuccess) System.setProperty(spi, impl)
+        // base class shipped with Forge (ForgeActivity): compiled together with the user's sources every run
+        val support = File(ctx.filesDir, "support").apply { mkdirs() }
+        ctx.assets.open("support/ForgeActivity.kt").use { i -> File(support, "ForgeActivity.kt").outputStream().use { i.copyTo(it) } }
         val cp = (listOf(home, tc.androidJar) + tc.libJars).joinToString(File.pathSeparator) { it.absolutePath }
         val args = arrayOf(
             "-no-stdlib", "-no-reflect", "-no-jdk",               // android.jar supplies java.*, libs supply kotlin.*
@@ -82,6 +86,7 @@ class Pipeline(private val ctx: Context, private val log: Logger) {
             "-d", out.absolutePath,
             "-classpath", cp,
             src.absolutePath,
+            support.absolutePath,
         )
         val err = ByteArrayOutputStream()
         val code = K2JVMCompiler().exec(PrintStream(err, true), *args)
